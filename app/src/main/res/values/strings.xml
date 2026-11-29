@@ -391,6 +391,19 @@
     </plurals>
     <string name="fire_os_no_input">Fire TV didn\'t let Plume switch to this input. Hold Home and pick Inputs.</string>
     <string name="shows_wallpaper">Your shows</string>
+    <string name="ask_plume">Ask Plume</string>
+    <string name="help_ask_plume">Ask questions or tell Plume what to do, by voice or text. Uses your own Claude API key.</string>
+    <string name="ask_help">Enter a Claude API key to turn on Ask Plume. Your questions, app names and Continue Watching titles go to Anthropic. API use is billed to your key.</string>
+    <string name="ask_key">Claude API key</string>
+    <string name="ask_key_invalid">Enter a valid Claude API key. It starts with sk-ant-.</string>
+    <string name="ask_key_error">Could not save the key. Try again.</string>
+    <string name="ask_key_rejected">Claude did not accept the key. Enter a new key in Plume settings.</string>
+    <string name="ask_turn_off">Turn off Ask Plume and remove key</string>
+    <string name="ask_hint">Ask anything, or say what to open</string>
+    <string name="ask_send">Ask</string>
+    <string name="ask_speak">Speak</string>
+    <string name="ask_thinking">Thinking…</string>
+    <string name="ask_offline">Could not reach Claude. Check the connection and try again.</string>
     <string name="tmdb_artwork">TMDB artwork</string>
     <string name="tmdb_name">TMDB</string>
     <string name="tmdb_help">Enter a TMDB API key to find sharp wallpapers. When needed, Plume sends show titles to TMDB.</string>

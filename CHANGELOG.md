@@ -16,6 +16,7 @@ Put changes that are not released under `## Unreleased`. Rename that heading to 
 
 ## Unreleased
 
+- **Ask Plume.** Ask a question or say what to open, by voice or text. Add your Claude API key in **Plume settings → Ask Plume**. Plume then shows the spark on the top bar.
 - Plume checks for updates from the jayjaybeonone fork.
 
 ## 1.8

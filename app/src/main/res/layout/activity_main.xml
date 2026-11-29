@@ -211,6 +211,17 @@
                 android:padding="8dp"
                 android:src="@drawable/ms_bedtime"
                 android:visibility="gone" />
+            <!-- Ask Plume. Hidden until a Claude API key is saved, or it is added from the top bar's menu. -->
+            <ImageView
+                android:id="@+id/askButton"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/ask_plume"
+                android:focusable="true"
+                android:padding="8dp"
+                android:src="@drawable/ms_spark"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Cue: what is playing. A compact glass pill at rest (art, title, moving bars); selected, it

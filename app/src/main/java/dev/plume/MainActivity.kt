@@ -514,6 +514,7 @@ class MainActivity : Activity() {
             R.id.timerButton to { isl.menu(findViewById(R.id.timerButton)) },
             R.id.recentsButton to { openAllApps(recent = true) },
             R.id.screensaverButton to { startScreensaver() },
+            R.id.askButton to { openAssistant() },
         )) findViewById<ImageView>(id).apply {
             setColorFilter(fg)
             val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL }
@@ -651,6 +652,9 @@ class MainActivity : Activity() {
     @Deprecated("Only used for the default-home role request and the TV's own installer")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         if (code == INSTALL_REQUEST) installerClosed()
+        if (code == SPEECH_REQUEST && result == RESULT_OK) {
+            data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { heard -> askField?.let { ask(it, heard) } }
+        }
         if (code == ROLE_REQUEST && settingsScrim.visibility == View.VISIBLE) renderSettings(R.string.default_launcher)
         if (code == ROLE_REQUEST && setupStep == 1) {
             setupStep = 0
@@ -2454,6 +2458,212 @@ class MainActivity : Activity() {
 
     private val bingChanged: () -> Unit = { if (currentWallpaper() == Bing.CHOICE) loadWallpaper() }
 
+    // ---------- Ask Plume (see Assistant) ----------
+
+    /** The Claude API key page: typed on the TV or sent from a phone. Like TMDB's, with no check online: the first question checks it. */
+    private fun configureAssistant(receivedKey: String = "", back: () -> Unit) {
+        val configured = Assistant.key(this) != null
+        lateinit var field: EditText
+        fun save(key: String?) {
+            if (!field.isEnabled) return
+            if (key != null && !Assistant.validKey(key)) {
+                field.error = getString(R.string.ask_key_invalid)
+                return
+            }
+            try {
+                Assistant.saveKey(this, key)
+            } catch (_: IOException) {
+                field.error = getString(R.string.ask_key_error)
+                return
+            }
+            // A saved key puts Ask Plume on the top bar, after Plume settings; removing the key takes it off.
+            val order = keyList(topOrder())
+            val next = if (key != null) TopBar.addAfter(order, "ask", "plume") else order - "ask"
+            if (next != order) keys(next).let { saveTopOrder(it); applyTopBar(it) }
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
+            back()
+        }
+        field = textField(receivedKey, getString(R.string.ask_key), InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            EditorInfo.IME_ACTION_DONE) { save(it) }
+        field.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        field.isSaveEnabled = false
+        val top = (field.parent as LinearLayout).apply {
+            addView(label(getString(R.string.ask_help), 14f).apply {
+                maxLines = 5
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+            }, 0)
+        }
+        val rows = listOfNotNull(
+            page(getString(R.string.done)) { save(field.text.toString().trim()) },
+            page(getString(R.string.tmdb_from_phone)) { openAssistantKeyQr(field, back) },
+            if (configured) page(getString(R.string.ask_turn_off)) { save(null) } else null,
+        )
+        showPage(getString(R.string.ask_plume), rows, top = top, crumb = getString(R.string.plume_settings), back = back)
+        settingsList.getChildAt(1).nextFocusUpId = field.id
+        field.nextFocusDownId = settingsList.getChildAt(1).id
+        if (receivedKey.isEmpty()) field.requestFocus()
+    }
+
+    private fun openAssistantKeyQr(field: EditText, back: () -> Unit) {
+        val ip = lanAddress() ?: return toast(getString(R.string.connect_network))
+        val address = java.net.InetAddress.getByName(ip)
+        if (!address.isSiteLocalAddress) return toast(getString(R.string.connect_network))
+        val active = AtomicBoolean(true)
+        val transfer = try {
+            TmdbKeyTransfer(address, Assistant.FORM) { key ->
+                ui.post { if (!isDestroyed && active.get()) configureAssistant(key, back) }
+            }
+        } catch (_: IOException) {
+            return toast(getString(R.string.tmdb_phone_unavailable))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(ImageView(context).apply {
+                setImageBitmap(qrBitmap(transfer.url, dp(190), rounded = true))
+                contentDescription = getString(R.string.tmdb_from_phone)
+            }, LinearLayout.LayoutParams(dp(190), dp(190)))
+            addView(label(getString(R.string.tmdb_scan), 14f).apply {
+                maxLines = 4
+                setPadding(dp(14), dp(10), dp(14), dp(6))
+            })
+        }
+        val cancel = { configureAssistant(field.text.toString(), back) }
+        showPage(getString(R.string.tmdb_from_phone), listOf(page(getString(R.string.cancel), action = cancel)),
+            top = top, crumb = getString(R.string.ask_plume), back = cancel)
+        pageExit = {
+            active.set(false)
+            transfer.stop()
+        }
+    }
+
+    private var askField: EditText? = null // the open Ask Plume page's question box, for a spoken question
+    private var askAnswer: TextView? = null
+    private var asking = false
+
+    /** The Ask Plume page: a question box, the answer under it, and Speak when the TV has a speech recognizer. */
+    private fun openAssistant() {
+        if (Assistant.key(this) == null) return unlock {
+            if (settingsScrim.visibility != View.VISIBLE) showPanel()
+            configureAssistant { closeLauncherSettings() }
+        }
+        if (settingsScrim.visibility != View.VISIBLE) showPanel()
+        lateinit var field: EditText
+        field = textField("", getString(R.string.ask_hint), InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, EditorInfo.IME_ACTION_SEND) { ask(field, it) }
+        val answer = label("", 16f).apply {
+            maxLines = 8
+            ellipsize = null
+            setPadding(dp(14), dp(10), dp(14), dp(8))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val top = (field.parent as LinearLayout).apply { addView(answer) }
+        val speech = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, getString(R.string.ask_plume))
+        val rows = listOfNotNull(
+            page(getString(R.string.ask_send)) { ask(field, field.text.toString().trim()) },
+            if (speech.resolveActivity(packageManager) == null) null else page(getString(R.string.ask_speak)) {
+                @Suppress("DEPRECATION") startActivityForResult(speech, SPEECH_REQUEST)
+            },
+            page(getString(R.string.done)) { closeLauncherSettings() },
+        )
+        askField = field
+        askAnswer = answer
+        showPage(getString(R.string.ask_plume), rows, top = top, back = { closeLauncherSettings() })
+        pageExit = {
+            askField = null
+            askAnswer = null
+        }
+        settingsList.getChildAt(1).nextFocusUpId = field.id
+        field.nextFocusDownId = settingsList.getChildAt(1).id
+        field.requestFocus()
+    }
+
+    /** Sends [text] to Claude off the main thread; tools run on the main thread, where Plume's views live. */
+    private fun ask(field: EditText, text: String) {
+        val key = Assistant.key(this) ?: return
+        if (text.isEmpty() || asking) return
+        field.setText(text)
+        field.setSelection(text.length)
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
+        askAnswer?.text = getString(R.string.ask_thinking)
+        asking = true
+        val question = Assistant.question(text, apps.filter { !it.pkg.startsWith(HDMI) }.map { it.label }.distinct(),
+            watchList.map { it.title }.distinct())
+        val after = mutableListOf<() -> Unit>() // what opens something waits for the answer, so it shows first
+        io.execute {
+            val reply = try {
+                Assistant.ask(key, question) { call -> onUi { runTool(call, after) } }
+            } catch (_: Assistant.KeyRejected) {
+                getString(R.string.ask_key_rejected)
+            } catch (_: Exception) {
+                getString(R.string.ask_offline)
+            }
+            ui.post {
+                asking = false
+                if (isDestroyed) return@post
+                if (askField === field) askAnswer?.text = reply
+                // Only while the page is still open: Back while Claude thinks means the user changed their mind.
+                if (after.isNotEmpty() && askField === field) ui.postDelayed({
+                    if (isDestroyed || askField !== field) return@postDelayed
+                    closeLauncherSettings()
+                    after.forEach { it() }
+                }, 1200)
+            }
+        }
+    }
+
+    /** Runs [block] on the main thread and waits for its result. */
+    private fun <T> onUi(block: () -> T): T {
+        val result = java.util.concurrent.FutureTask(java.util.concurrent.Callable(block))
+        ui.post(result)
+        return result.get(5, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    /** One tool call from Claude: what it found, for Claude to read. Opening things waits in [after]. */
+    private fun runTool(call: Assistant.ToolCall, after: MutableList<() -> Unit>): String = when (call.name) {
+        "open_app" -> {
+            val name = Assistant.field(call, "name").orEmpty().trim()
+            val app = apps.firstOrNull { it.label.equals(name, ignoreCase = true) }
+                ?: apps.filter { it.label.contains(name, ignoreCase = true) }.takeIf { name.isNotEmpty() && it.size == 1 }?.single()
+            if (app == null) "No installed app is called \"$name\"."
+            else {
+                after += { launch(app) }
+                "Opening ${app.label}."
+            }
+        }
+        "resume_watching" -> {
+            val title = Assistant.field(call, "title").orEmpty().trim()
+            val show = watchList.firstOrNull { it.title.equals(title, ignoreCase = true) }
+                ?: watchList.filter { it.title.contains(title, ignoreCase = true) }.takeIf { title.isNotEmpty() && it.size == 1 }?.single()
+            if (show == null) "\"$title\" is not in Continue Watching."
+            else {
+                after += { open(show) }
+                "Resuming ${show.title}."
+            }
+        }
+        "get_weather" -> {
+            val unit = prefs.getString("weather", "off").takeIf { it != "off" } ?: prefs.getString("wx_unit", "c")!!
+            if (!prefs.contains("wx_temp")) "There is no weather reading. The user can turn on Weather in Plume settings."
+            else {
+                val c = prefs.getFloat("wx_temp", 0f)
+                val temp = if (unit == "f") "${Math.round(c * 9 / 5 + 32)}°F" else "${Math.round(c)}°C"
+                val age = (System.currentTimeMillis() - prefs.getLong("wx_time", 0)) / 60_000
+                "$temp, WMO weather code ${prefs.getInt("wx_code", 0)}, in ${prefs.getString("geo_city", null) ?: "the TV's area"}. " +
+                    "Read $age minutes ago."
+            }
+        }
+        "open_plume_settings" -> {
+            after += { unlock { openLauncherSettings(0) } }
+            "Opening Plume settings."
+        }
+        "start_screensaver" -> {
+            after += { startScreensaver() }
+            "Starting the screensaver."
+        }
+        else -> "Plume has no tool called ${call.name}."
+    }
+
     // ---------- shows wallpaper (see ShowsWall) ----------
 
     private fun configureTmdb(receivedKey: String = "", back: () -> Unit) {
@@ -3596,6 +3806,9 @@ class MainActivity : Activity() {
             Triple(R.string.lock_layout, rows[R.string.lock_layout]!!, RowStyle(R.drawable.ms_lock, help = getString(R.string.lock_note))) +
             Triple(R.string.backup, page(getString(R.string.backup), "›") { showBackup() },
                 RowStyle(R.drawable.ms_folder, help = getString(R.string.help_backup))) +
+            Triple(R.string.ask_plume, page(getString(R.string.ask_plume), getString(if (Assistant.key(this) == null) R.string.off else R.string.on)) {
+                configureAssistant { renderSettings(R.string.ask_plume) }
+            }, RowStyle(R.drawable.ms_spark, help = getString(R.string.help_ask_plume))) +
             Triple(R.string.updates, rows[R.string.updates]!!.let { (t, _, a) -> page(t, "›", a) },
                 RowStyle(R.drawable.ms_system_update, rows[R.string.updates]!!.second, help = getString(R.string.help_updates))) +
             listOfNotNull(if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) null
@@ -5545,13 +5758,13 @@ class MainActivity : Activity() {
     /** The bar's icons in their default order, with the key each is saved under. */
     private val TOP_KEYS = linkedMapOf(R.id.wifi to "wifi", R.id.sourcesButton to "sources", R.id.allAppsButton to "apps",
         R.id.systemSettings to "system", R.id.launcherSettings to "plume", R.id.timerButton to "timer", R.id.powerButton to "power",
-        R.id.recentsButton to "recents", R.id.screensaverButton to "screensaver")
+        R.id.recentsButton to "recents", R.id.screensaverButton to "screensaver", R.id.askButton to "ask")
 
     /** The icons the bar shows, in order: the saved list, or all of them. Plume settings is always on it. */
     private fun topOrder(): List<Int> {
         val all = TOP_KEYS.values.toList()
-        // Power, Recent apps and Screensaver are not on the bar until someone adds them.
-        return keys(TopBar.parse(prefs.getString("top_bar", null), all, all - setOf("power", "recents", "screensaver"), "plume"))
+        // Power, Recent apps, Screensaver and Ask Plume are not on the bar until someone adds them (a saved key adds Ask Plume).
+        return keys(TopBar.parse(prefs.getString("top_bar", null), all, all - setOf("power", "recents", "screensaver", "ask"), "plume"))
     }
 
     private fun hasSources() = sources.isNotEmpty() || cvteSourcePanel != null
@@ -8075,6 +8288,7 @@ class MainActivity : Activity() {
         const val WRITE_SECURE = "android.permission.WRITE_SECURE_SETTINGS"
         const val ROLE_REQUEST = 2
         const val INSTALL_REQUEST = 4
+        const val SPEECH_REQUEST = 5
         val ROW_ALIGN = linkedMapOf( // setting -> its name, and the row's gravity in the scroller
             "left" to (R.string.align_left to Gravity.START),
             "centre" to (R.string.align_centre to Gravity.CENTER_HORIZONTAL),
