@@ -584,6 +584,7 @@ class MainActivity : Activity() {
             return
         }
         resumed = true
+        PiPupServer.sync(this)
         isl.start()
         CueOverlay.home(true)
         // Back from the TV's overlay screen without allowing it: the switch goes off, and says why. Some TVs (Hisense,
@@ -3668,6 +3669,7 @@ class MainActivity : Activity() {
         val wxAgain = { CueWeather.stop(); CueWeather.start(this) }
         rows[R.string.isl_on] = islRow(R.string.isl_on, "isl_on") {
             wxAgain()
+            PiPupServer.sync(this)
             CueSports.start(this)
         }
         rows[R.string.isl_access] = Triple(getString(R.string.isl_access), accessValue(listenerOn(), listenerScreen())) {
@@ -3703,6 +3705,16 @@ class MainActivity : Activity() {
         rows[R.string.widget_list] = page(getString(R.string.widget_list), homeWidgets().size.let {
             if (it == 0) getString(R.string.widget_none) else resources.getQuantityString(R.plurals.widget_count, it, it)
         }) { listWidgets() }
+        // PiPup's own port, so Home Assistant and Tasker setups that already send to PiPup work unchanged.
+        rows[R.string.isl_pipup] = Triple(getString(R.string.isl_pipup), when {
+            !isl.on("isl_pipup", false) -> getString(R.string.off)
+            PiPupServer.running -> lanAddress()?.let { "$it:${PiPupServer.PORT}" } ?: getString(R.string.on)
+            else -> getString(R.string.isl_pipup_busy, PiPupServer.PORT)
+        }) {
+            prefs.edit().putBoolean("isl_pipup", !isl.on("isl_pipup", false)).apply()
+            PiPupServer.sync(this)
+            renderSettings(R.string.isl_pipup)
+        }
         rows[R.string.isl_privacy] = Triple(getString(R.string.isl_privacy),
             getString(CUE_PRIVACY_NAMES[CUE_PRIVACY.indexOf(prefs.getString("isl_alert_privacy", "app")).coerceAtLeast(0)])) { steps[R.string.isl_privacy]!!(1) }
         rows[R.string.isl_alert_apps] = Triple(getString(R.string.isl_alert_apps), prefs.getStringSet("isl_alert_seen", emptySet())!!.let { seen ->
@@ -3744,6 +3756,7 @@ class MainActivity : Activity() {
                     R.string.isl_alerts, R.string.isl_privacy.takeIf { isl.on("isl_alerts") }, R.string.isl_alert_apps.takeIf { isl.on("isl_alerts") },
                     R.string.isl_overlay.takeIf { isl.on("isl_alerts") },
                     R.string.isl_alert_time.takeIf { isl.on("isl_alerts") },
+                    R.string.isl_pipup.takeIf { isl.on("isl_alerts") },
                     R.string.isl_sports, R.string.isl_games.takeIf { isl.on("isl_sports") },
                     R.string.isl_wx_rain_row,
                     R.string.isl_update_row)),
@@ -8552,7 +8565,7 @@ class MainActivity : Activity() {
             R.string.section_keys to R.drawable.ms_keyboard, R.string.setup_home to R.drawable.ms_restart_alt,
             R.string.widget_add to R.drawable.ms_edit, R.string.widget_list to R.drawable.ms_checklist,
             R.string.isl_on to R.drawable.ms_widgets, R.string.isl_access to R.drawable.ms_lock, R.string.isl_overlay_access to R.drawable.ms_open_in_new, R.string.isl_overlay to R.drawable.ms_open_in_full, R.string.isl_alert_time to R.drawable.ms_timer, R.string.isl_timers to R.drawable.ms_timer,
-            R.string.isl_music to R.drawable.ic_music_note, R.string.isl_idle to R.drawable.ms_schedule, R.string.isl_alerts to R.drawable.ms_badge,
+            R.string.isl_music to R.drawable.ic_music_note, R.string.isl_idle to R.drawable.ms_schedule, R.string.isl_alerts to R.drawable.ms_badge, R.string.isl_pipup to R.drawable.ms_podcasts,
             R.string.isl_privacy to R.drawable.ms_visibility_off, R.string.isl_alert_apps to R.drawable.ms_checklist, R.string.isl_sports to R.drawable.ms_public,
             R.string.isl_games to R.drawable.ms_play_circle, R.string.isl_wx_rain_row to R.drawable.ms_water,
             R.string.isl_update_row to R.drawable.ms_system_update,
@@ -8587,7 +8600,7 @@ class MainActivity : Activity() {
             R.string.section_widgets to R.string.help_widgets, R.string.widget_add to R.string.help_widget_add, R.string.widget_list to R.string.help_widget_list,
             R.string.isl_section to R.string.help_isl_section, R.string.isl_on to R.string.help_isl_on, R.string.isl_access to R.string.help_isl_access, R.string.isl_overlay_access to R.string.help_isl_overlay_access, R.string.isl_overlay to R.string.help_isl_overlay, R.string.isl_alert_time to R.string.help_isl_alert_time,
             R.string.isl_music to R.string.help_isl_music, R.string.isl_idle to R.string.help_isl_idle, R.string.isl_timers to R.string.help_isl_timers,
-            R.string.isl_alerts to R.string.help_isl_alerts, R.string.isl_privacy to R.string.help_isl_privacy, R.string.isl_alert_apps to R.string.help_isl_alert_apps,
+            R.string.isl_alerts to R.string.help_isl_alerts, R.string.isl_pipup to R.string.help_isl_pipup, R.string.isl_privacy to R.string.help_isl_privacy, R.string.isl_alert_apps to R.string.help_isl_alert_apps,
             R.string.isl_sports to R.string.help_isl_sports, R.string.isl_games to R.string.help_isl_games,
             R.string.isl_wx_rain_row to R.string.help_isl_wx_rain,
             R.string.isl_update_row to R.string.help_isl_update,
