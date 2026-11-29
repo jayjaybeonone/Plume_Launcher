@@ -164,12 +164,24 @@ internal object Assistant {
             connection.outputStream.use { it.write(body.toString().encodeToByteArray()) }
             val code = connection.responseCode
             if (code == 401 || code == 403) throw KeyRejected()
-            if (code != 200) throw IOException("Claude request failed ($code)")
+            if (code != 200) {
+                // The API says what was wrong in its error body; show that, not just the code.
+                val detail = try {
+                    connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { JSONObject(it.readText()) }
+                        ?.optJSONObject("error")?.optString("message")
+                } catch (_: Exception) {
+                    null
+                }
+                throw ApiError(code, detail?.takeIf { it.isNotBlank() }?.take(200))
+            }
             return connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
         } finally {
             connection.disconnect()
         }
     }
+
+    /** The API answered with an error: [code], and its own words for it when it sent them. */
+    class ApiError(val code: Int, val detail: String?) : IOException("Claude request failed ($code): $detail")
 
     /** The API turned the key down: it was revoked, or it was never right. */
     class KeyRejected : IOException("Claude rejected the key")

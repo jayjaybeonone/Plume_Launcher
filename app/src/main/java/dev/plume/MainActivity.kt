@@ -2596,8 +2596,12 @@ class MainActivity : Activity() {
                 Assistant.ask(key, question) { call -> onUi { runTool(call, after) } }
             } catch (_: Assistant.KeyRejected) {
                 getString(R.string.ask_key_rejected)
-            } catch (_: Exception) {
-                getString(R.string.ask_offline)
+            } catch (e: Assistant.ApiError) {
+                android.util.Log.w("TvHome", "Ask Plume: $e")
+                getString(R.string.ask_api_error, e.code, e.detail ?: "")
+            } catch (e: Exception) {
+                android.util.Log.w("TvHome", "Ask Plume failed", e)
+                getString(R.string.ask_offline) + " (${e.javaClass.simpleName})"
             }
             ui.post {
                 asking = false

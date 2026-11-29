@@ -403,6 +403,7 @@
     <string name="ask_send">Ask</string>
     <string name="ask_speak">Speak</string>
     <string name="ask_thinking">Thinking…</string>
+    <string name="ask_api_error">Claude returned an error (%1$d). %2$s</string>
     <string name="ask_offline">Could not reach Claude. Check the connection and try again.</string>
     <string name="tmdb_artwork">TMDB artwork</string>
     <string name="tmdb_name">TMDB</string>
