@@ -13,6 +13,7 @@ class MediaListener : NotificationListenerService() {
     override fun onListenerConnected() {
         CueOverlay.attach(this)
         CueAlerts.connected(this, this)
+        PiPupServer.sync(this)
     }
 
     override fun onListenerDisconnected() = CueAlerts.disconnected()

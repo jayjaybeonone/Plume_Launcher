@@ -16,6 +16,7 @@ Put changes that are not released under `## Unreleased`. Rename that heading to 
 
 ## Unreleased
 
+- **Popups from your network.** Home Assistant, Tasker and other PiPup senders show popups on Cue, on Home and over apps. Select **Cue → Popups from your network**.
 - **Ask Plume.** Ask a question or say what to open, by voice or text. Add your Claude API key in **Plume settings → Ask Plume**. Plume then shows the spark on the top bar.
 - Plume checks for updates from the jayjaybeonone fork.
 
