@@ -36,6 +36,13 @@ jobs:
       - name: Unit tests, lint and release build
         run: ./gradlew testDebugUnitTest lintDebug assembleRelease
 
+      - name: Upload the release APK
+        uses: actions/upload-artifact@v5
+        with:
+          name: plume-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
       - name: APK size against the base branch
         run: |
           now=$(stat -c %s app/build/outputs/apk/release/app-release.apk)
