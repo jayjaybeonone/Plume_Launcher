@@ -8,8 +8,11 @@ import java.net.ServerSocket
 import java.security.SecureRandom
 import java.util.Base64
 
-/** A one-use form on the TV, open for five minutes or until the user leaves the QR screen. */
-internal class TmdbKeyTransfer(address: InetAddress, private val receive: (String) -> Unit) {
+/** What the phone's form asks for: its title, the form itself, the longest key and the check a key must pass. */
+internal class KeyForm(val title: String, val form: String, val maxLength: Int, val valid: (String) -> Boolean)
+
+/** A one-use form on the TV, open for five minutes or until the user leaves the QR screen. TMDB's unless [form] says otherwise. */
+internal class TmdbKeyTransfer(address: InetAddress, private val form: KeyForm = TMDB, private val receive: (String) -> Unit) {
     private val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(16).also(SecureRandom()::nextBytes))
     private val server = ServerSocket(0, 2, address)
     private val host = "${address.hostAddress}:${server.localPort}"
@@ -58,12 +61,14 @@ internal class TmdbKeyTransfer(address: InetAddress, private val receive: (Strin
         }
         if (!complete || headers["host"] != host) return
         when (request) {
-            "GET /$token HTTP/1.1" -> reply(output, "200 OK", "Send a TMDB key", FORM)
+            "GET /$token HTTP/1.1" -> reply(output, "200 OK", form.title, form.form)
             "POST /$token HTTP/1.1" -> {
-                val validForm = headers["origin"] == "http://$host" && headers["content-length"] == "36" &&
+                // "key=" and the key: the length is checked before a byte is read.
+                val length = headers["content-length"]?.toIntOrNull()?.takeIf { it in 5..4 + form.maxLength }
+                val validForm = headers["origin"] == "http://$host" && length != null &&
                     headers["content-type"] == "application/x-www-form-urlencoded"
-                val body = if (validForm) ByteArray(36) { input.read().toByte() }.decodeToString() else ""
-                val key = body.takeIf { it.startsWith("key=") }?.removePrefix("key=")?.takeIf(Tmdb::validKey)
+                val body = if (validForm) ByteArray(length!!) { input.read().toByte() }.decodeToString() else ""
+                val key = body.takeIf { it.startsWith("key=") }?.removePrefix("key=")?.takeIf(form.valid)
                 if (key == null || server.isClosed || System.nanoTime() >= expires) {
                     return reply(output, "400 Bad Request", "Key not sent",
                         """<p>Check the key or scan a new code.</p><a href="/$token">Back to the form</a>""")
@@ -110,8 +115,8 @@ internal class TmdbKeyTransfer(address: InetAddress, private val receive: (Strin
         out.flush()
     }
 
-    private companion object {
-        const val FORM = """
+    companion object {
+        private const val FORM = """
             <p>Copy your v3 key from <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">TMDB API settings</a>.</p>
             <form method="post">
               <label for="key">TMDB API key (v3)</label>
@@ -121,7 +126,7 @@ internal class TmdbKeyTransfer(address: InetAddress, private val receive: (Strin
             <p class="connection">Use trusted Wi-Fi. The connection to the TV is unencrypted.</p>
         """
 
-        const val STYLE = """
+        private const val STYLE = """
             :root {
               color-scheme: light dark;
               font: 16px/1.5 system-ui, sans-serif;
@@ -189,5 +194,7 @@ internal class TmdbKeyTransfer(address: InetAddress, private val receive: (Strin
             :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
             .connection { margin: 16px 0 0; font-size: .8125rem; }
         """
+
+        val TMDB = KeyForm("Send a TMDB key", FORM, 32, Tmdb::validKey)
     }
 }
