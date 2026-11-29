@@ -312,6 +312,10 @@
     <string name="setup_open_app_info">Abrir Información de la app</string>
     <string name="setup_no_menu">No lo encuentro</string>
     <string name="setup_try_again">Intentar de nuevo</string>
+    <string name="shizuku_use">Dar acceso con Shizuku</string>
+    <string name="shizuku_missing">Primero instala Shizuku.</string>
+    <string name="shizuku_start">Inicia Shizuku, vuelve y prueba otra vez.</string>
+    <string name="shizuku_denied">Shizuku no permitió Plume. Permítelo en Shizuku y prueba otra vez.</string>
     <string name="setup_close">Cerrar</string>
     <string name="setup_done">Listo</string>
     <string name="whats_new_title">Novedades de %1$s</string>

@@ -970,9 +970,11 @@ class MainActivity : Activity() {
             addView(code, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(qr, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(20) })
         }
+        val shizuku = (getString(R.string.shizuku_use) to { shizukuGrant("pm grant $packageName $WRITE_SECURE") { tryHomeService() } })
+            .takeIf { ShizukuAccess.state(this) != ShizukuAccess.State.MISSING }
         homePopup(3, getString(R.string.setup_adb_title), getString(R.string.setup_adb_body), extra,
-            getString(R.string.setup_try_again) to { tryHomeService() },
-            getString(R.string.setup_close) to { setupDialog?.dismiss() })
+            *listOfNotNull<Pair<String, () -> Unit>>(shizuku, getString(R.string.setup_try_again) to { tryHomeService() },
+                getString(R.string.setup_close) to { setupDialog?.dismiss() }).toTypedArray())
     }
 
     /**
@@ -3870,7 +3872,10 @@ class MainActivity : Activity() {
             setupDialog?.dismiss()
             openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
         }
-        val buttons = listOfNotNull(getString(R.string.isl_adb_here) to { cueGrantHere() }, dev.takeIf { !adbOn },
+        // Shizuku first when it is there: it works with ADB off, and it never asks the TV to allow debugging.
+        val shizuku = (getString(R.string.shizuku_use) to { shizukuGrant(cueGrant(packageName)) { cueGranted() } })
+            .takeIf { ShizukuAccess.state(this) != ShizukuAccess.State.MISSING }
+        val buttons = listOfNotNull(shizuku, getString(R.string.isl_adb_here) to { cueGrantHere() }, dev.takeIf { !adbOn && shizuku == null },
             getString(R.string.isl_adb_computer) to { cueAdbComputer() })
         homePopup(0, getString(R.string.isl_adb_title), text, null, *buttons.toTypedArray())
     }
@@ -3893,14 +3898,40 @@ class MainActivity : Activity() {
                 if (cueAdbSocket !== socket || cueAdbDialog !== dialog || !dialog.isShowing || isDestroyed) return@post
                 cueAdbSocket = null
                 cueAdbDialog = null
-                // Both accesses, or the sheet says it failed: a TV with notification access already came here for overlays.
-                if (listenerOn() && (overlayOn() || overlayBlocked())) {
-                    homePopup(0, getString(R.string.isl_adb_title), getString(R.string.isl_adb_done), null,
-                        getString(R.string.done) to { setupDialog?.dismiss() })
-                    if (settingsScrim.visibility == View.VISIBLE) renderSettings(R.string.isl_access)
-                } else cueAdbSheet(getString(R.string.isl_adb_failed))
+                cueGranted()
             }
         }, "cue-local-adb").start()
+    }
+
+    /** Both accesses, or the sheet says it failed: a TV with notification access already came here for overlays. */
+    private fun cueGranted() {
+        if (listenerOn() && (overlayOn() || overlayBlocked())) {
+            homePopup(0, getString(R.string.isl_adb_title), getString(R.string.isl_adb_done), null,
+                getString(R.string.done) to { setupDialog?.dismiss() })
+            if (settingsScrim.visibility == View.VISIBLE) renderSettings(R.string.isl_access)
+        } else cueAdbSheet(getString(R.string.isl_adb_failed))
+    }
+
+    /**
+     * Runs one ADB [command] through Shizuku, then [then] on the main thread (it checks for itself what changed).
+     * Shizuku stopped: its app opens, to start it. Not yet allowed: Shizuku asks the user first.
+     */
+    private fun shizukuGrant(command: String, then: () -> Unit) {
+        fun go() = Thread({
+            ShizukuAccess.run(command)
+            ui.post { if (!isDestroyed) then() }
+        }, "shizuku-grant").start()
+        when (ShizukuAccess.state(this)) {
+            ShizukuAccess.State.MISSING -> toast(getString(R.string.shizuku_missing), long = true)
+            ShizukuAccess.State.STOPPED -> {
+                toast(getString(R.string.shizuku_start), long = true)
+                val open = packageManager.getLeanbackLaunchIntentForPackage(ShizukuAccess.PACKAGE)
+                    ?: packageManager.getLaunchIntentForPackage(ShizukuAccess.PACKAGE)
+                try { open?.let(::startActivity) } catch (_: Exception) {}
+            }
+            ShizukuAccess.State.ASK -> ShizukuAccess.ask { ok -> if (ok) go() else toast(getString(R.string.shizuku_denied), long = true) }
+            ShizukuAccess.State.READY -> go()
+        }
     }
 
     private fun cancelCueAdb() {
@@ -6856,8 +6887,11 @@ class MainActivity : Activity() {
         if (checkSelfPermission(WRITE_SECURE) != PackageManager.PERMISSION_GRANTED) {
             val hint = label(getString(R.string.screensaver_delay_permission) + "\n\nadb shell pm grant $packageName $WRITE_SECURE", 14f)
                 .apply { maxLines = 8; ellipsize = null }
+            val shizuku = page(getString(R.string.shizuku_use), "") {
+                shizukuGrant("pm grant $packageName $WRITE_SECURE") { pickScreensaverDelay() }
+            }.takeIf { ShizukuAccess.state(this) != ShizukuAccess.State.MISSING }
             return showPage(getString(R.string.screensaver_timing),
-                listOf(page(getString(R.string.act_settings), "") { openScreensaverSettings() }), top = hint) {
+                listOfNotNull(shizuku, page(getString(R.string.act_settings), "") { openScreensaverSettings() }), top = hint) {
                 renderSettings(R.string.screensaver_timing)
             }
         }

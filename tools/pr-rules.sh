@@ -2,12 +2,14 @@
 # pr-rules.sh BASE: checks a pull request against the rules in CONTRIBUTING, from the git diff BASE...HEAD.
 # Fails on a new library or a new permission; only warns on a missing CHANGELOG entry, since not every
 # change to the app is one a user sees. Writes a table to $GITHUB_STEP_SUMMARY when it is set.
+# Allowed on this fork: Shizuku (ADB access with no computer) and Media3 (the IPTV player).
 base=${1:?usage: pr-rules.sh BASE}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 added() { git diff "$base"...HEAD -- "$@" | grep '^+[^+]'; }
 fail=0
 
-deps=$(added '*.gradle.kts' | grep -E '^\+\s*(implementation|api|compileOnly|runtimeOnly|ksp|kapt|annotationProcessor)\(|^\+\s*id\(')
+deps=$(added '*.gradle.kts' | grep -E '^\+\s*(implementation|api|compileOnly|runtimeOnly|ksp|kapt|annotationProcessor)\(|^\+\s*id\(' \
+    | grep -vE '"(dev\.rikka\.shizuku:(api|provider)|androidx\.media3:media3-[a-z-]+):[0-9.]+"')
 perms=$(added '*AndroidManifest.xml' | grep -E 'uses-permission|<permission')
 changed=$(git diff --name-only "$base"...HEAD -- app/src/main)
 notes=$(git diff "$base"...HEAD -- CHANGELOG.md | grep -c '^+- ')

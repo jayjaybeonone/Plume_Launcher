@@ -48,6 +48,8 @@
         <package android:name="com.google.android.apps.tv.launcherx" />
         <package android:name="com.google.android.tvlauncher" />
         <package android:name="com.cvte.tv.setting" />
+        <!-- Shizuku gives Plume its ADB-only accesses on the TV itself (ShizukuAccess). -->
+        <package android:name="moe.shizuku.privileged.api" />
         <!-- Fire OS's input switch, for the HDMI tiles (Remap.openInput) -->
         <package android:name="com.amazon.tv.inputpreference.service" />
         <!-- Cue's access rows open the TV's own screens, and ask first whether the TV has them. -->
@@ -175,5 +177,14 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/home_override" />
         </service>
+
+        <!-- Shizuku hands its binder to Plume here; only the system (Shizuku's own server) can call it. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

@@ -321,6 +321,10 @@
     <string name="setup_open_app_info">Open App info</string>
     <string name="setup_no_menu">I can\'t find it</string>
     <string name="setup_try_again">Try again</string>
+    <string name="shizuku_use">Give access with Shizuku</string>
+    <string name="shizuku_missing">Install Shizuku first.</string>
+    <string name="shizuku_start">Start Shizuku, then come back and try again.</string>
+    <string name="shizuku_denied">Shizuku did not allow Plume. Allow it in Shizuku, then try again.</string>
     <string name="setup_close">Close</string>
     <string name="setup_done">Done</string>
     <string name="whats_new_title">What\'s new in %1$s</string>
