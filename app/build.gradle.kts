@@ -77,5 +77,8 @@ android {
 }
 
 dependencies {
+    // Shizuku: Plume gives itself its ADB-only accesses on the TV, with no computer (see ShizukuAccess).
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
 }
