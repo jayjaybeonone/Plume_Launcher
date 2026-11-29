@@ -16,6 +16,7 @@ Put changes that are not released under `## Unreleased`. Rename that heading to 
 
 ## Unreleased
 
+- **Widgets on Home.** Put up to 4 widgets from your apps over the apps row. Select **Plume settings → Widgets → Add a widget**. Hold **OK** on a widget to change its background, size or place.
 - **Give access with Shizuku.** Plume gives itself its ADB accesses on the TV, with no computer. Install and start Shizuku, then select **Give access with Shizuku**.
 - **Ask Plume.** Ask a question or say what to open, by voice or text. Add your Claude API key in **Plume settings → Ask Plume**. Plume then shows the spark on the top bar.
 - Plume checks for updates from the jayjaybeonone fork.
