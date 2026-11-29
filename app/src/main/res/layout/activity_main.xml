@@ -146,6 +146,18 @@
                 android:padding="9dp"
                 android:src="@drawable/ic_apps" />
 
+            <!-- Live TV. Hidden until the first playlist loads, or it is added from the top bar's menu. -->
+            <ImageView
+                android:id="@+id/liveTvButton"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/live_tv"
+                android:focusable="true"
+                android:padding="8dp"
+                android:src="@drawable/ic_live_tv"
+                android:visibility="gone" />
+
             <ImageView
                 android:id="@+id/systemSettings"
                 android:layout_width="36dp"

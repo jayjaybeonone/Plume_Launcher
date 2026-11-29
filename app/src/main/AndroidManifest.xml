@@ -131,6 +131,25 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- Live TV: playlists, guide and the player. -->
+        <activity
+            android:name=".LiveTvActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+        <activity
+            android:name=".PlayerActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- A Live TV reminder: one alarm, two minutes before the programme. -->
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".GalleryPreview"
             android:exported="false"

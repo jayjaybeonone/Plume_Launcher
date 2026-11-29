@@ -80,5 +80,8 @@ dependencies {
     // Shizuku: Plume gives itself its ADB-only accesses on the TV, with no computer (see ShizukuAccess).
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // Media3: the Live TV player (HLS and MPEG-TS streams that Android's own MediaPlayer can't play well).
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
     testImplementation("junit:junit:4.13.2")
 }
