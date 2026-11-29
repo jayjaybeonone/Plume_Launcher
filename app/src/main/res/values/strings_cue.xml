@@ -49,6 +49,9 @@
     </plurals>
     <string name="isl_alerts">Alerts</string>
     <string name="help_isl_alerts">Calls, doorbells and other alerts from apps.</string>
+    <string name="isl_pipup">Popups from your network</string>
+    <string name="help_isl_pipup">Home Assistant, Tasker and other PiPup senders show popups on Cue. Send them to this address. Any device on your network can send one.</string>
+    <string name="isl_pipup_busy">Port %d is busy</string>
     <string name="isl_privacy">Alert privacy</string>
     <string name="help_isl_privacy">The TV is shared. App shows only which app sent an alert.</string>
     <string name="isl_privacy_full">Full</string>
