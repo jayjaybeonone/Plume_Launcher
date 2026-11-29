@@ -380,6 +380,11 @@ class MainActivity : Activity() {
     private var cardLit = cardRest
 
     private lateinit var appRow: LinearLayout
+    private lateinit var widgetRow: LinearLayout
+    private val widgetHost by lazy { WidgetHost(this) }
+    private var lastWidget: View? = null
+    private var widgetPending: android.appwidget.AppWidgetProviderInfo? = null // being bound or set up
+    private var widgetPendingId = 0
     private lateinit var watchRow: LinearLayout
     private lateinit var watchTitle: CrossfadeLabel
     private val appsTitle by lazy { findViewById<TextView>(R.id.appsTitle) }
@@ -461,6 +466,7 @@ class MainActivity : Activity() {
             { findViewById<ImageView>(R.id.wallpaper).alpha = 1f; if (resumed) toast(getString(R.string.video_cannot_play), long = true) })
         for (id in intArrayOf(R.id.appScroll, R.id.watchScroll, R.id.allApps)) findViewById<View>(id).setOnScrollChangeListener { _, _, _, _, _ -> glass.kick(150) }
         appRow = findViewById(R.id.appRow)
+        widgetRow = findViewById(R.id.widgetRow)
         watchRow = findViewById(R.id.watchRow)
         watchTitle = findViewById(R.id.watchTitle)
         titleAlpha = watchTitle.alpha
@@ -610,6 +616,8 @@ class MainActivity : Activity() {
         }
         // Only rebuild what changed, so focus stays where it was when returning from an app.
         if (appsDirty) refreshApps() else if (appRow.childCount == 0) renderApps()
+        widgetHost.listen(true)
+        if (widgetRow.childCount == 0) renderWidgets()
         checkIconPack()
         liveTvOnBar()
         refreshWatchNext()
@@ -654,6 +662,7 @@ class MainActivity : Activity() {
     @Deprecated("Only used for the default-home role request and the TV's own installer")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         if (code == INSTALL_REQUEST) installerClosed()
+        if (code == WIDGET_BIND || code == WIDGET_SETUP) widgetResult(code, result == RESULT_OK)
         if (code == SPEECH_REQUEST && result == RESULT_OK) {
             data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { heard -> askField?.let { ask(it, heard) } }
         }
@@ -688,6 +697,7 @@ class MainActivity : Activity() {
             unlockedUntil = 0L // leaving the home screen locks it again (onPause would also fire for permission dialogs)
             Remap.learn = null // never keep swallowing keys for a page that's no longer on screen
             if (homeTest != 0) leftDuringTest = true
+            widgetHost.listen(false)
         }
         super.onStop()
     }
@@ -3691,6 +3701,10 @@ class MainActivity : Activity() {
         }
         rows[R.string.isl_timers] = Triple(getString(R.string.isl_timers), "›") { pickCueTimer() }
         rows[R.string.isl_alerts] = islRow(R.string.isl_alerts, "isl_alerts")
+        rows[R.string.widget_add] = page(getString(R.string.widget_add), "›") { pickWidget() }
+        rows[R.string.widget_list] = page(getString(R.string.widget_list), homeWidgets().size.let {
+            if (it == 0) getString(R.string.widget_none) else resources.getQuantityString(R.plurals.widget_count, it, it)
+        }) { listWidgets() }
         rows[R.string.isl_privacy] = Triple(getString(R.string.isl_privacy),
             getString(CUE_PRIVACY_NAMES[CUE_PRIVACY.indexOf(prefs.getString("isl_alert_privacy", "app")).coerceAtLeast(0)])) { steps[R.string.isl_privacy]!!(1) }
         rows[R.string.isl_alert_apps] = Triple(getString(R.string.isl_alert_apps), prefs.getStringSet("isl_alert_seen", emptySet())!!.let { seen ->
@@ -3717,6 +3731,7 @@ class MainActivity : Activity() {
         val sections = listOf(
             Triple(R.string.section_style, "${rows[R.string.theme]!!.second} · ${getString(glassName())}",
                 listOf(R.string.theme, R.string.glass, R.string.app_animations)),
+            Triple(R.string.section_widgets, rows[R.string.widget_list]!!.second, listOf(R.string.widget_add, R.string.widget_list)),
             Triple(R.string.section_app_row, "${rows[R.string.apps_in_row]!!.second} · ${rows[R.string.row_position]!!.second}",
                 listOf(R.string.edit_apps_row, R.string.apps_in_row, R.string.sort_apps, R.string.icon_style, R.string.icon_pack, R.string.row_size, R.string.app_names, R.string.row_position)),
             // "When hidden" only means something once the row can hide.
@@ -3804,7 +3819,7 @@ class MainActivity : Activity() {
             Triple(WALLPAPER_CARD, page(getString(R.string.wallpaper), wallpaperName(wall)) { pickWallpaper(dark) },
                 RowStyle(thumb = wall to dark, help = getString(R.string.help_wallpaper), area = AREA_ALL, hero = true)) +
             group(R.string.group_home_screen) +
-            listOf(R.string.section_style, R.string.section_app_row, R.string.bottom_row, R.string.section_clock_weather, R.string.isl_section, R.string.section_screensaver).map(sectionRow) +
+            listOf(R.string.section_style, R.string.section_widgets, R.string.section_app_row, R.string.bottom_row, R.string.section_clock_weather, R.string.isl_section, R.string.section_screensaver).map(sectionRow) +
             group(R.string.group_tv) +
             sectionRow(R.string.section_remote_home) +
             Triple(R.string.lock_layout, rows[R.string.lock_layout]!!, RowStyle(R.drawable.ms_lock, help = getString(R.string.lock_note))) +
@@ -5542,31 +5557,39 @@ class MainActivity : Activity() {
         val top = alive(lastTop) ?: findViewById(R.id.launcherSettings)
         val title = watchTitle.takeIf { it.isFocusable && it.visibility == View.VISIBLE }
         val isle = isl.cue.takeIf { it.visibility == View.VISIBLE }
+        val widget = if (widgetRow.visibility != View.VISIBLE) null else alive(lastWidget)?.takeIf { it.parent === widgetRow } ?: widgetRow.getChildAt(0)
         return when {
-            v === isl.cue -> isl.key(key, apps ?: cards) // its rows and cells (see cueKey)
+            v === isl.cue -> isl.key(key, widget ?: apps ?: cards) // its rows and cells (see cueKey)
+            v.parent === widgetRow -> when (key) { // home widgets, between the top bar and the apps
+                KeyEvent.KEYCODE_DPAD_UP -> top
+                KeyEvent.KEYCODE_DPAD_DOWN -> apps ?: cards ?: v
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (widgetRow.indexOfChild(v) == 0) v else null
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (widgetRow.indexOfChild(v) == widgetRow.childCount - 1) v else null
+                else -> null
+            }
             v.parent === wifi.parent -> when (key) { // top bar
-                KeyEvent.KEYCODE_DPAD_DOWN -> apps ?: cards ?: v // the apps row can be empty (all hidden)
+                KeyEvent.KEYCODE_DPAD_DOWN -> widget ?: apps ?: cards ?: v // the apps row can be empty (all hidden)
                 KeyEvent.KEYCODE_DPAD_UP -> v
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (v.id == shownTop().first()) isle ?: v else null
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (v.id == shownTop().last()) v else null
                 else -> null
             }
             v.parent === appRow -> when (key) {
-                KeyEvent.KEYCODE_DPAD_UP -> top
+                KeyEvent.KEYCODE_DPAD_UP -> widget ?: top
                 KeyEvent.KEYCODE_DPAD_DOWN -> title ?: cards ?: v
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (appRow.indexOfChild(v) == 0) v else null
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (appRow.indexOfChild(v) == appRow.childCount - 1) appRow.getChildAt(0) else null
                 else -> null
             }
             v === watchTitle -> when (key) {
-                KeyEvent.KEYCODE_DPAD_UP -> apps ?: top
+                KeyEvent.KEYCODE_DPAD_UP -> apps ?: widget ?: top
                 KeyEvent.KEYCODE_DPAD_DOWN -> cards ?: v
                 else -> null
             }
             v.getTag(R.id.watchRow) is Prog -> {
                 val i = watchRow.indexOfChild(v.parent as View)
                 when (key) {
-                    KeyEvent.KEYCODE_DPAD_UP -> title ?: apps ?: top
+                    KeyEvent.KEYCODE_DPAD_UP -> title ?: apps ?: widget ?: top
                     KeyEvent.KEYCODE_DPAD_DOWN -> v
                     KeyEvent.KEYCODE_DPAD_LEFT -> if (i == 0) v else null
                     KeyEvent.KEYCODE_DPAD_RIGHT -> if (i == watchRow.childCount - 1) v else null
@@ -5603,6 +5626,7 @@ class MainActivity : Activity() {
             }
             v.parent === wifi.parent -> topMenu(v)
             v.parent === appRow -> appMenu(v)
+            v.parent === widgetRow -> widgetMenu(v)
             v.getTag(R.id.watchRow) is Prog -> watchMenu(v, v.getTag(R.id.watchRow) as Prog)
             v === isl.cue -> isl.hold()
         }
@@ -5625,6 +5649,172 @@ class MainActivity : Activity() {
         saveTopOrder(keys(keys))
         applyTopBar()
         toast(getString(R.string.live_on_bar))
+    }
+
+    // ---------- Home widgets: real Android widgets over the apps row ----------
+
+    private fun homeWidgets() = parseWidgets(prefs.getString("widgets", null))
+
+    private fun saveWidgets(list: List<HomeWidget>, focusId: Int? = null) {
+        prefs.edit().putString("widgets", formatWidgets(list)).apply()
+        renderWidgets(focusId)
+    }
+
+    /** The widgets on Home, in their cards. One whose app is gone is let go here, so its space doesn't stay empty. */
+    private fun renderWidgets(focusId: Int? = null) {
+        widgetRow.removeAllViews()
+        val saved = homeWidgets()
+        val live = saved.filter { widgetHost.info(it.id) != null }
+        if (live.size != saved.size) {
+            (saved - live.toSet()).forEach { widgetHost.delete(it.id) }
+            prefs.edit().putString("widgets", formatWidgets(live)).apply()
+        }
+        val surface = if (dark) DARK_BG else 0xFFF7F8FA.toInt()
+        live.forEachIndexed { i, w ->
+            val card = widgetHost.card(w, surface, ::dp) ?: return@forEachIndexed
+            card.id = View.generateViewId()
+            (card.layoutParams as ViewGroup.MarginLayoutParams).marginStart = if (i > 0) dp(16) else 0
+            card.setOnFocusChangeListener { v, focused ->
+                if (focused) lastWidget = v
+                v.animate().scaleX(if (focused) 1.04f else 1f).scaleY(if (focused) 1.04f else 1f).translationZ(if (focused) dp(8).toFloat() else 0f)
+                    .setDuration(150).start()
+            }
+            card.setOnLongClickListener { if (!holdFired) fireHold(card); true }
+            widgetRow.addView(card)
+        }
+        widgetRow.visibility = if (widgetRow.childCount > 0) View.VISIBLE else View.GONE
+        if (focusId != null) widgetRow.findViewWithTag<View>(focusId)?.requestFocus()
+    }
+
+    /** Every widget the installed apps offer. Picking one binds it, sets it up if it asks, then puts it on Home. */
+    private fun pickWidget() {
+        if (!widgetHost.supported) return toast(getString(R.string.widget_unsupported), long = true)
+        if (homeWidgets().size >= WIDGET_MAX) return toast(getString(R.string.widget_full, WIDGET_MAX), long = true)
+        val providers = widgetHost.providers()
+        if (providers.isEmpty()) return toast(getString(R.string.widget_no_apps), long = true)
+        if (settingsScrim.visibility != View.VISIBLE) showPanel()
+        showPage(getString(R.string.widget_add), providers.map { info ->
+            page(widgetHost.label(info), "") { addWidget(info) }
+        }) { renderSettings(R.string.widget_add) }
+    }
+
+    private fun addWidget(info: android.appwidget.AppWidgetProviderInfo) {
+        val id = widgetHost.allocate() ?: return toast(getString(R.string.widget_unsupported), long = true)
+        widgetPending = info
+        widgetPendingId = id
+        if (widgetHost.bind(id, info)) return setUpWidget()
+        // Android asks the user once per app; many TVs leave that screen out, and then only an ADB grant lets Plume bind.
+        val ask = Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
+            .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+        @Suppress("DEPRECATION")
+        try {
+            if (ask.resolveActivity(packageManager) == null) throw ActivityNotFoundException()
+            startActivityForResult(ask, WIDGET_BIND)
+        } catch (e: Exception) {
+            widgetHost.delete(id)
+            widgetPending = null
+            widgetBindHelp(info)
+        }
+    }
+
+    /** No screen to allow widgets: one ADB line lets Plume add any widget from now on. Shizuku runs it here. */
+    private fun widgetBindHelp(info: android.appwidget.AppWidgetProviderInfo) {
+        val command = "appwidget grantbind --package $packageName --user ${android.os.Process.myUid() / 100_000}"
+        val code = label("adb shell $command", 12f).apply {
+            typeface = Typeface.MONOSPACE; maxLines = 3; ellipsize = null
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (dark) DARK_BG else 0xFFE9EBEF.toInt())
+            }
+        }
+        val extra = FrameLayout(this).apply { setPadding(0, dp(12), 0, 0); addView(code) }
+        val shizuku = (getString(R.string.shizuku_use) to {
+            setupDialog?.dismiss()
+            shizukuGrant(command) { addWidget(info) }
+        }).takeIf { ShizukuAccess.state(this) != ShizukuAccess.State.MISSING }
+        homePopup(0, getString(R.string.widget_allow_title), getString(R.string.widget_allow_body), extra,
+            *listOfNotNull<Pair<String, () -> Unit>>(shizuku, getString(R.string.setup_try_again) to { setupDialog?.dismiss(); addWidget(info) },
+                getString(R.string.setup_close) to { setupDialog?.dismiss() }).toTypedArray())
+    }
+
+    /** A widget with its own setup screen (a city, an account) opens it first; Back there means it is not added. */
+    private fun setUpWidget() {
+        val info = widgetPending ?: return
+        if (info.configure == null) return widgetAdded()
+        try {
+            widgetHost.host!!.startAppWidgetConfigureActivityForResult(this, widgetPendingId, 0, WIDGET_SETUP, null)
+        } catch (e: Exception) {
+            widgetAdded() // nothing to set up after all, or the screen is not there: show it as it is
+        }
+    }
+
+    private fun widgetResult(code: Int, ok: Boolean) {
+        if (widgetPending == null) return
+        if (!ok) {
+            widgetHost.delete(widgetPendingId)
+            widgetPending = null
+            return
+        }
+        if (code == WIDGET_BIND) setUpWidget() else widgetAdded()
+    }
+
+    private fun widgetAdded() {
+        val id = widgetPendingId
+        widgetPending = null
+        if (settingsScrim.visibility == View.VISIBLE) closeLauncherSettings()
+        saveWidgets(homeWidgets() + HomeWidget(id), focusId = id)
+        toast(getString(R.string.widget_added))
+    }
+
+    /** Settings: each widget on Home, with its options. */
+    private fun listWidgets() {
+        val list = homeWidgets()
+        if (list.isEmpty()) return pickWidget()
+        showPage(getString(R.string.widget_list), list.map { w ->
+            val info = widgetHost.info(w.id)
+            page(info?.let(widgetHost::label) ?: "?", "${w.opacity} % · ${getString(sizeName(w.size))}") {
+                closeLauncherSettings()
+                widgetRow.findViewWithTag<View>(w.id)?.let { it.requestFocus(); widgetMenu(it) }
+            }
+        } + page(getString(R.string.widget_add), "›") { pickWidget() }) { renderSettings(R.string.widget_list) }
+    }
+
+    private fun sizeName(size: WidgetSize) = when (size) {
+        WidgetSize.SMALL -> R.string.widget_small
+        WidgetSize.MEDIUM -> R.string.widget_medium
+        WidgetSize.LARGE -> R.string.widget_large
+    }
+
+    /** Hold OK on a widget: its background, size, place, and Remove. Locked: Open only. */
+    private fun widgetMenu(v: View) {
+        val id = v.tag as? Int ?: return
+        if (locked()) return holdMenu(v, listOf(
+            getString(R.string.open) to { v.performClick(); Unit },
+            getString(R.string.unlock_to_edit) to { unlock { v.requestFocus(); widgetMenu(v) } },
+        ))
+        val list = homeWidgets()
+        val w = list.firstOrNull { it.id == id } ?: return
+        val i = list.indexOf(w)
+        fun update(new: HomeWidget) = saveWidgets(list.map { if (it.id == id) new else it }, focusId = id)
+        holdMenu(v, listOfNotNull(
+            getString(R.string.widget_background, w.opacity) to {
+                holdMenu(v, WIDGET_OPACITIES.reversed().map { o -> (if (o == w.opacity) "✓  $o %" else "$o %") to { update(w.copy(opacity = o)) } })
+            },
+            getString(R.string.widget_size, getString(sizeName(w.size))) to {
+                holdMenu(v, WidgetSize.entries.map { sz -> getString(sizeName(sz)).let { if (sz == w.size) "✓  $it" else it } to { update(w.copy(size = sz)) } })
+            },
+            (getString(R.string.widget_move_left) to { saveWidgets(moveWidget(list, id, -1), focusId = id) }).takeIf { i > 0 },
+            (getString(R.string.widget_move_right) to { saveWidgets(moveWidget(list, id, 1), focusId = id) }).takeIf { i < list.size - 1 },
+            (getString(R.string.widget_add) to { pickWidget() }).takeIf { list.size < WIDGET_MAX },
+            getString(R.string.widget_remove) to {
+                widgetHost.delete(id)
+                saveWidgets(list - w)
+                (widgetRow.getChildAt(minOf(i, widgetRow.childCount - 1)) ?: appRow.getChildAt(0))?.requestFocus()
+                toast(getString(R.string.widget_removed))
+            },
+        ))
     }
 
     /** Hold OK on a row app: Move (OK places it), Remove from row (stays in All apps), App info. Locked: Open only. */
@@ -8345,6 +8535,8 @@ class MainActivity : Activity() {
         const val ROLE_REQUEST = 2
         const val INSTALL_REQUEST = 4
         const val SPEECH_REQUEST = 5
+        const val WIDGET_BIND = 6
+        const val WIDGET_SETUP = 7
         val ROW_ALIGN = linkedMapOf( // setting -> its name, and the row's gravity in the scroller
             "left" to (R.string.align_left to Gravity.START),
             "centre" to (R.string.align_centre to Gravity.CENTER_HORIZONTAL),
@@ -8380,6 +8572,7 @@ class MainActivity : Activity() {
             R.string.home_button to R.drawable.ms_home, R.string.default_launcher to R.drawable.ms_home_app_logo, R.string.smooth_volume to R.drawable.ms_volume_up,
             R.string.recent_previews to R.drawable.ms_view_carousel,
             R.string.section_keys to R.drawable.ms_keyboard, R.string.setup_home to R.drawable.ms_restart_alt,
+            R.string.widget_add to R.drawable.ms_edit, R.string.widget_list to R.drawable.ms_checklist,
             R.string.isl_on to R.drawable.ms_widgets, R.string.isl_access to R.drawable.ms_lock, R.string.isl_overlay_access to R.drawable.ms_open_in_new, R.string.isl_overlay to R.drawable.ms_open_in_full, R.string.isl_alert_time to R.drawable.ms_timer, R.string.isl_timers to R.drawable.ms_timer,
             R.string.isl_music to R.drawable.ic_music_note, R.string.isl_idle to R.drawable.ms_schedule, R.string.isl_alerts to R.drawable.ms_badge,
             R.string.isl_privacy to R.drawable.ms_visibility_off, R.string.isl_alert_apps to R.drawable.ms_checklist, R.string.isl_sports to R.drawable.ms_public,
@@ -8390,7 +8583,7 @@ class MainActivity : Activity() {
             R.string.section_style to R.drawable.ms_palette, R.string.section_clock_weather to R.drawable.ms_partly_cloudy_day,
             R.string.section_app_row to R.drawable.ms_view_carousel, R.string.bottom_row to R.drawable.ms_video_library,
             R.string.section_screensaver to R.drawable.ms_bedtime, R.string.section_remote_home to R.drawable.ms_settings_remote,
-            R.string.isl_section to R.drawable.ms_widgets,
+            R.string.isl_section to R.drawable.ms_widgets, R.string.section_widgets to R.drawable.ms_widgets_fill,
         )
         /** The help line shown at the bottom of Plume settings while a row is selected. */
         val ROW_HELP = mapOf(
@@ -8413,6 +8606,7 @@ class MainActivity : Activity() {
             R.string.recent_previews to R.string.help_recent_previews,
             R.string.default_launcher to R.string.help_default_launcher,
             R.string.setup_home to R.string.help_run_setup, R.string.section_keys to R.string.help_remote_keys,
+            R.string.section_widgets to R.string.help_widgets, R.string.widget_add to R.string.help_widget_add, R.string.widget_list to R.string.help_widget_list,
             R.string.isl_section to R.string.help_isl_section, R.string.isl_on to R.string.help_isl_on, R.string.isl_access to R.string.help_isl_access, R.string.isl_overlay_access to R.string.help_isl_overlay_access, R.string.isl_overlay to R.string.help_isl_overlay, R.string.isl_alert_time to R.string.help_isl_alert_time,
             R.string.isl_music to R.string.help_isl_music, R.string.isl_idle to R.string.help_isl_idle, R.string.isl_timers to R.string.help_isl_timers,
             R.string.isl_alerts to R.string.help_isl_alerts, R.string.isl_privacy to R.string.help_isl_privacy, R.string.isl_alert_apps to R.string.help_isl_alert_apps,

@@ -255,10 +255,24 @@
         </LinearLayout>
         </FrameLayout>
 
-        <View
+        <!-- The free space over the apps row. Home widgets sit at its bottom, just over the apps, when there are any. -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <LinearLayout
+                android:id="@+id/widgetRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_marginBottom="20dp"
+                android:clipChildren="false"
+                android:orientation="horizontal"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <!-- Only shown while editing the row (it carries the instructions). -->
         <TextView
