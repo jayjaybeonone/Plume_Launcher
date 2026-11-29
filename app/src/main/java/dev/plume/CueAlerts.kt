@@ -156,6 +156,33 @@ internal object CueAlerts {
         Cue.changed()
     }
 
+    /**
+     * A popup that something on the network sent on purpose ([PiPupServer]). Its sender chose to show it, so it shows
+     * in full in every privacy setting. A new one takes the place of the last, as PiPup does.
+     */
+    fun pushed(ctx: Context, key: String, title: String, message: String?, ms: Long, photo: Bitmap?) {
+        val prefs = ctx.getSharedPreferences("home", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("isl_alerts", true)) return
+        val now = System.currentTimeMillis()
+        val privacy = prefs.getString("isl_alert_privacy", "app") ?: "app"
+        synchronized(this) {
+            shown[key] = CachedAlert(key, privacy, CueItem(
+                key = key,
+                kind = CueKind.ALERT,
+                title = title,
+                sub = message,
+                icon = R.drawable.ms_podcasts,
+                photo = photo,
+                since = now,
+                until = now + ms,
+                peekUntil = now + ms,
+                actions = listOf(CueAction(label = ctx.getString(R.string.isl_alert_dismiss)) { removed(key) }),
+                description = listOfNotNull(title, message).joinToString(": "),
+            ))
+        }
+        Cue.changed()
+    }
+
     @Synchronized fun removed(key: String) {
         if (key == held) held = null
         if (shown.remove(key) != null) Cue.changed()
