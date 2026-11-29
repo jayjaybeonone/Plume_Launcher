@@ -515,6 +515,7 @@ class MainActivity : Activity() {
             R.id.recentsButton to { openAllApps(recent = true) },
             R.id.screensaverButton to { startScreensaver() },
             R.id.askButton to { openAssistant() },
+            R.id.liveTvButton to { openLiveTv() },
         )) findViewById<ImageView>(id).apply {
             setColorFilter(fg)
             val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL }
@@ -610,6 +611,7 @@ class MainActivity : Activity() {
         // Only rebuild what changed, so focus stays where it was when returning from an app.
         if (appsDirty) refreshApps() else if (appRow.childCount == 0) renderApps()
         checkIconPack()
+        liveTvOnBar()
         refreshWatchNext()
         showWeather()
         ui.removeCallbacks(weatherTick)
@@ -3808,6 +3810,7 @@ class MainActivity : Activity() {
             Triple(R.string.lock_layout, rows[R.string.lock_layout]!!, RowStyle(R.drawable.ms_lock, help = getString(R.string.lock_note))) +
             Triple(R.string.backup, page(getString(R.string.backup), "›") { showBackup() },
                 RowStyle(R.drawable.ms_folder, help = getString(R.string.help_backup))) +
+            Triple(R.string.live_tv, page(getString(R.string.live_tv), "›") { closeLauncherSettings(); openLiveTv() }, RowStyle(R.drawable.ic_live_tv, help = getString(R.string.help_live_tv))) +
             Triple(R.string.ask_plume, page(getString(R.string.ask_plume), getString(if (Assistant.key(this) == null) R.string.off else R.string.on)) {
                 configureAssistant { renderSettings(R.string.ask_plume) }
             }, RowStyle(R.drawable.ms_spark, help = getString(R.string.help_ask_plume))) +
@@ -5605,6 +5608,25 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---------- Live TV ----------
+
+    private fun openLiveTv() {
+        IptvStore.load(this)
+        startActivity(Intent(this, LiveTvActivity::class.java).putExtra("dark", dark))
+    }
+
+    /** The first playlist put Live TV on the top bar, right after All apps: it is the main way in. */
+    private fun liveTvOnBar() {
+        if (!prefs.getBoolean("live_bar_pending", false)) return
+        prefs.edit().remove("live_bar_pending").apply()
+        val order = topOrder()
+        if (R.id.liveTvButton in order) return
+        val keys = TopBar.addAfter(keyList(order), "live", "apps")
+        saveTopOrder(keys(keys))
+        applyTopBar()
+        toast(getString(R.string.live_on_bar))
+    }
+
     /** Hold OK on a row app: Move (OK places it), Remove from row (stays in All apps), App info. Locked: Open only. */
     private fun appMenu(v: View) {
         val pkg = v.tag as String
@@ -5789,13 +5811,13 @@ class MainActivity : Activity() {
     /** The bar's icons in their default order, with the key each is saved under. */
     private val TOP_KEYS = linkedMapOf(R.id.wifi to "wifi", R.id.sourcesButton to "sources", R.id.allAppsButton to "apps",
         R.id.systemSettings to "system", R.id.launcherSettings to "plume", R.id.timerButton to "timer", R.id.powerButton to "power",
-        R.id.recentsButton to "recents", R.id.screensaverButton to "screensaver", R.id.askButton to "ask")
+        R.id.recentsButton to "recents", R.id.screensaverButton to "screensaver", R.id.askButton to "ask", R.id.liveTvButton to "live")
 
     /** The icons the bar shows, in order: the saved list, or all of them. Plume settings is always on it. */
     private fun topOrder(): List<Int> {
         val all = TOP_KEYS.values.toList()
         // Power, Recent apps, Screensaver and Ask Plume are not on the bar until someone adds them (a saved key adds Ask Plume).
-        return keys(TopBar.parse(prefs.getString("top_bar", null), all, all - setOf("power", "recents", "screensaver", "ask"), "plume"))
+        return keys(TopBar.parse(prefs.getString("top_bar", null), all, all - setOf("power", "recents", "screensaver", "ask", "live"), "plume"))
     }
 
     private fun hasSources() = sources.isNotEmpty() || cvteSourcePanel != null

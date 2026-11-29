@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live TV: a screen with an antenna and a play mark. Drawn for Plume. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5,7.5h14a2,2 0,0 1,2 2v8.5a2,2 0,0 1,-2 2h-14a2,2 0,0 1,-2 -2v-8.5a2,2 0,0 1,2 -2zM8.5,3.5l3.5,4l3.5,-4" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.25,11.1v5.3a0.5,0.5 0,0 0,0.76 0.43l4.2,-2.65a0.5,0.5 0,0 0,0 -0.85l-4.2,-2.65a0.5,0.5 0,0 0,-0.76 0.42z" />
+</vector>

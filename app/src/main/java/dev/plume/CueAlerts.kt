@@ -36,6 +36,28 @@ internal object CueAlerts {
         return shown.values.map { it.item }
     }
 
+    /**
+     * A Live TV reminder: a programme starts soon. [watch] names the button that plays it. False when alerts are
+     * off, so the caller can tell the user another way.
+     */
+    fun reminder(ctx: Context, key: String, title: String, sub: String, watch: String, ms: Long, play: () -> Unit): Boolean {
+        val prefs = ctx.getSharedPreferences("home", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("isl_on", true) || !prefs.getBoolean("isl_alerts", true)) return false
+        val now = System.currentTimeMillis()
+        val privacy = prefs.getString("isl_alert_privacy", "app") ?: "app"
+        synchronized(this) {
+            shown[key] = CachedAlert(key, privacy, CueItem(
+                key = key, kind = CueKind.ALERT, title = title, sub = sub, icon = R.drawable.ic_live_tv,
+                since = now, until = now + ms, peekUntil = now + minOf(ms, prefs.getLong("isl_alert_ms", CUE_ALERT_MS) * 2),
+                actions = listOf(CueAction(label = watch) { removed(key); play() },
+                    CueAction(label = ctx.getString(R.string.isl_alert_dismiss)) { removed(key) }),
+                description = "$title: $sub",
+            ))
+        }
+        Cue.changed()
+        return true
+    }
+
     /** Everything already posted when the listener connects, so a call that rings before Plume starts still shows. */
     fun connected(ctx: Context, service: NotificationListenerService) {
         val all = try { service.activeNotifications } catch (_: Exception) { null } ?: return
